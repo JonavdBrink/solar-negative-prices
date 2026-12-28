@@ -1,0 +1,317 @@
+blueprint:
+  name: Zonnepanelen bij negatieve terugleverprijs
+  description: >
+    Bepaalt elk kwartier wat je zonnepanelen het beste kunnen doen als
+    terugleveren geld kost. Kies bij *Stand* of je alleen een melding wilt of
+    dat de panelen ook geschakeld worden. Het advies komt in een tekst-helper,
+    zodat je het in de geschiedenis kunt terugzien.
+
+
+    Ontbreken er gegevens, dan gaan de panelen weer aan. Zet je deze
+    automatisering uit terwijl de panelen uit staan, zet ze dan zelf weer aan.
+
+
+    Mogelijke adviezen: *Aan*, *Aan, batterij laden*, *Begrenzen op 0*,
+    *Uitschakelen* en *Gegevens ontbreken*.
+  domain: automation
+  source_url: https://github.com/JonavdBrink/zonnepanelen-negatieve-prijs/blob/main/zonnepanelen_negatieve_prijs.yaml
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    basis:
+      name: Basis
+      icon: mdi:cog
+      input:
+        locatie:
+          name: Naam van de locatie
+          description: Staat in de titel van de melding.
+          default: Thuis
+          selector:
+            text:
+        advies_helper:
+          name: Helper voor het advies
+          description: >
+            Maak eerst een helper van het type Tekst (input_text). Gebruik per
+            locatie een eigen helper.
+          selector:
+            entity:
+              filter:
+                domain: input_text
+        stand:
+          name: Stand
+          description: Begin op een nieuwe locatie met alleen melden.
+          default: melden
+          selector:
+            select:
+              options:
+                - label: Alleen melden
+                  value: melden
+                - label: Schakelen en melden
+                  value: schakelen
+        omvormer:
+          name: Wat kan de omvormer?
+          default: uitschakelen
+          selector:
+            select:
+              options:
+                - label: Begrenzen op nul teruglevering
+                  value: begrenzen
+                - label: Alleen aan of uit
+                  value: uitschakelen
+    schakelen:
+      name: Schakelen
+      icon: mdi:toggle-switch
+      input:
+        actie_uit:
+          name: "Actie: panelen uit of begrenzen"
+          description: >
+            Wat er moet gebeuren bij Uitschakelen of Begrenzen op 0. Wordt alleen
+            uitgevoerd in de stand Schakelen en melden.
+          selector:
+            action:
+        actie_aan:
+          name: "Actie: panelen weer aan"
+          description: >
+            Het omgekeerde: panelen aan en de begrenzing eraf.
+          selector:
+            action:
+    prijzen:
+      name: Prijzen
+      icon: mdi:currency-eur
+      input:
+        terugleverprijs:
+          name: Terugleverprijs nu
+          description: >
+            In €/kWh. Voor Zonneplan: Huidige terugleververgoeding (met zonnebonus)
+            of Huidige EPEX-prijs (zonder). Gebruik Zonneplan-integratie 2026.12.1
+            of nieuwer.
+          default: sensor.zonneplan_current_return_price
+          selector:
+            entity:
+              filter:
+                domain: sensor
+        inkoopprijs:
+          name: Inkoopprijs nu
+          description: In €/kWh, inclusief belasting.
+          default: sensor.zonneplan_current_quarter_hourly_electricity_tariff
+          selector:
+            entity:
+              filter:
+                domain: sensor
+    energie:
+      name: Zon en verbruik
+      icon: mdi:solar-power
+      input:
+        verwachte_zon:
+          name: Verwacht zonvermogen nu
+          description: >
+            In W of kW, uit een zonvoorspelling (bijvoorbeeld Solcast of
+            Forecast.Solar). Kies niet de gemeten opbrengst: die is nul als de
+            panelen uit staan. Nodig bij "Alleen aan of uit".
+          default: []
+          selector:
+            entity:
+              filter:
+                domain: sensor
+        verbruik:
+          name: Verbruik van het huis nu
+          description: >
+            In W of kW, zonder het laden van de batterij. Nodig bij "Alleen aan of
+            uit". Omnibattery: sensor.omnibattery_home_consumption.
+          default: []
+          selector:
+            entity:
+              filter:
+                domain: sensor
+    batterij:
+      name: Batterij
+      icon: mdi:home-battery
+      collapsed: true
+      input:
+        batterijlading:
+          name: Batterijlading
+          description: >
+            In %. Leeg laten zonder batterij. Omnibattery:
+            sensor.omnibattery_system_soc.
+          default: []
+          selector:
+            entity:
+              filter:
+                domain: sensor
+        batterij_vol:
+          name: Vol vanaf
+          description: >
+            Zet dit op de maximale lading die je hebt ingesteld, of net eronder. Na
+            uitschakelen of begrenzen telt de batterij pas 5 procentpunt lager weer
+            als niet vol, zodat de panelen niet heen en weer schakelen.
+          default: 98
+          selector:
+            number:
+              min: 50
+              max: 100
+              unit_of_measurement: "%"
+        bms_vol:
+          name: Batterij vol volgens het BMS
+          description: >
+            Optioneel. Een entiteit die aan staat als het BMS geen lading meer
+            aanneemt. Staat hij aan, dan telt de batterij als vol, ook als de
+            batterijlading lager is.
+          default: []
+          selector:
+            entity:
+              filter:
+                domain:
+                  - binary_sensor
+                  - input_boolean
+        bij_vol:
+          name: Bij een volle batterij en een negatieve prijs
+          description: >
+            Voor een omvormer die alleen aan of uit kan. Bij een prijs van 0 of
+            hoger blijven de panelen altijd aan.
+          default: berekenen
+          selector:
+            select:
+              options:
+                - label: Alleen uit als dat goedkoper is
+                  value: berekenen
+                - label: Altijd uit
+                  value: altijd
+        laadvermogen:
+          name: Maximaal laadvermogen
+          description: Van alle batterijen samen.
+          default: 2500
+          selector:
+            number:
+              min: 0
+              max: 30000
+              step: 100
+              unit_of_measurement: W
+              mode: box
+    melding:
+      name: Melding
+      icon: mdi:bell
+      collapsed: true
+      input:
+        meldactie:
+          name: Actie voor de melding
+          description: >
+            Standaard een melding in Home Assistant. Voor je telefoon kies je hier
+            een notify-actie. Beschikbaar: titel, bericht en advies.
+          default:
+            - action: persistent_notification.create
+              data:
+                title: "{{ titel }}"
+                message: "{{ bericht }}"
+                notification_id: "zonnepanelen_{{ helper }}"
+          selector:
+            action:
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  # 30 seconden na het kwartier: de prijssensoren zijn dan bijgewerkt.
+  - trigger: time_pattern
+    minutes: "/15"
+    seconds: 30
+
+variables:
+  helper: !input advies_helper
+  locatie: !input locatie
+  omvormer: !input omvormer
+  stand: !input stand
+  s_terug: !input terugleverprijs
+  s_inkoop: !input inkoopprijs
+  s_zon: !input verwachte_zon
+  s_verbruik: !input verbruik
+  s_soc: !input batterijlading
+  s_bms: !input bms_vol
+  bij_vol: !input bij_vol
+  vol: !input batterij_vol
+  laadvermogen: !input laadvermogen
+  terug: "{{ states(s_terug) | float(none) }}"
+  inkoop: "{{ states(s_inkoop) | float(none) }}"
+  soc: "{{ states(s_soc) | float(none) if s_soc else none }}"
+  # Vermogen in W; none zonder sensor of zonder geldige waarde.
+  zon: >
+    {% set w = states(s_zon) | float(none) if s_zon else none %}
+    {{ none if w is none else w * (1000 if state_attr(s_zon, 'unit_of_measurement') == 'kW' else 1) }}
+  huis: >
+    {% set w = states(s_verbruik) | float(none) if s_verbruik else none %}
+    {{ none if w is none else [w * (1000 if state_attr(s_verbruik, 'unit_of_measurement') == 'kW' else 1), 0] | max }}
+  vorig: "{{ states(helper) }}"
+  was_uit: "{{ vorig.startswith(('Uitschakelen', 'Begrenzen')) }}"
+  bms: "{{ states(s_bms) if s_bms else none }}"
+  # Zonder geldige batterijlading telt alleen het BMS. Niets bruikbaars: onbekend.
+  batterij: >
+    {% if not s_soc and not s_bms %}geen
+    {% elif bms == 'on' %}vol
+    {% elif soc is not none %}{{ 'ruimte' if soc < vol - (5 if was_uit else 0) else 'vol' }}
+    {% elif not s_soc and bms == 'off' %}ruimte
+    {% else %}onbekend{% endif %}
+  # Wat de batterij nu nog kan opnemen, in W.
+  ruimte: "{{ laadvermogen if batterij == 'ruimte' else 0 }}"
+  # Wat er met de panelen aan het net op zou gaan, in W.
+  over: "{{ [zon - huis - ruimte, 0] | max if zon is not none and huis is not none else none }}"
+  # Kosten per uur: terugleveren tegenover inkopen wat de zon anders levert.
+  # De zon die de batterij opneemt telt mee tegen de inkoopprijs.
+  kosten_aan: "{{ over / 1000 * -terug if over is not none and terug is not none else none }}"
+  kosten_uit: "{{ (huis + ruimte) / 1000 * inkoop if huis is not none and inkoop is not none else none }}"
+  advies: >
+    {% if terug is none or batterij == 'onbekend' %}
+      Gegevens ontbreken
+    {% elif terug >= 0 %}
+      Aan
+    {% elif omvormer == 'begrenzen' %}
+      {% if over is none %}
+        {{ 'Aan, batterij laden' if ruimte > 0 else 'Begrenzen op 0' }}
+      {% elif over > 0 %}
+        Begrenzen op 0
+      {% else %}
+        {{ 'Aan, batterij laden' if ruimte > 0 else 'Aan' }}
+      {% endif %}
+    {% elif batterij == 'vol' and bij_vol == 'altijd' %}
+      Uitschakelen
+    {% elif over is none or inkoop is none %}
+      Gegevens ontbreken
+    {% elif over > 0 and kosten_aan > kosten_uit %}
+      Uitschakelen
+    {% else %}
+      {{ 'Aan, batterij laden' if ruimte > 0 else 'Aan' }}
+    {% endif %}
+  uit: "{{ advies in ('Uitschakelen', 'Begrenzen op 0') }}"
+  # Met de stand erbij: van melden naar schakelen voert het advies alsnog uit.
+  nieuw: "{{ advies ~ (' (alleen gemeld)' if stand == 'melden' else '') }}"
+  # Heeft deze automatisering de panelen zelf uitgezet of begrensd?
+  zelf_uit: "{{ was_uit and 'gemeld' not in vorig }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ nieuw != vorig }}"
+
+actions:
+  - variables:
+      titel: "Zonnepanelen {{ locatie }}: {{ advies }}"
+      bericht: >
+        Terugleverprijs: {{ '€ %.3f per kWh' | format(terug) if terug is not none else 'onbekend' }}.
+        Inkoopprijs: {{ '€ %.3f per kWh' | format(inkoop) if inkoop is not none else 'onbekend' }}.
+        {% if zon is not none %}Verwachte zon: {{ zon | round | int }} W.{% endif %}
+        {% if huis is not none %}Verbruik: {{ huis | round | int }} W.{% endif %}
+        {% if soc is not none %}Batterij: {{ soc | round | int }}%.{% endif %}
+        {% if bms == 'on' %}Het BMS meldt dat de batterij vol is.{% endif %}
+        {% if advies == 'Uitschakelen' and kosten_aan is not none and kosten_uit is not none %}Aan laten kost ongeveer € {{ '%.2f' | format(kosten_aan) }} per uur, uitschakelen € {{ '%.2f' | format(kosten_uit) }}.{% endif %}
+        {% if stand == 'schakelen' %}De actie is uitgevoerd.{% elif zelf_uit %}De panelen zijn weer aangezet, omdat de stand nu alleen melden is.{% else %}Er is niets geschakeld.{% endif %}
+  # Eerst schakelen: mislukt dat, dan blijft de helper oud en volgt na een
+  # kwartier een nieuwe poging.
+  - choose:
+      - conditions: "{{ stand == 'schakelen' and uit }}"
+        sequence: !input actie_uit
+      - conditions: "{{ stand == 'schakelen' or zelf_uit }}"
+        sequence: !input actie_aan
+  - action: input_text.set_value
+    target:
+      entity_id: !input advies_helper
+    data:
+      value: "{{ nieuw }}"
+  - choose: []
+    default: !input meldactie
