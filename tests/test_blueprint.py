@@ -95,6 +95,7 @@ async def draai(hass, tmp_path):
     ("uitschakelen", {"bms": "on", "zon": "1100", "huis": "1000", "extra": {"bij_vol": "altijd"}}, "Uitschakelen"),
     ("uitschakelen", {"soc": "99", "zon": None, "huis": None, "extra": {"bij_vol": "altijd"}}, "Uitschakelen"),
     ("uitschakelen", {"bms": "on", "terug": "0.03", "extra": {"bij_vol": "altijd"}}, "Aan"),
+    ("uitschakelen", {"soc": "50", "zon": None, "huis": None, "extra": {"bij_vol": "altijd"}}, "Aan, batterij laden"),
     ("uitschakelen", {"soc": "50", "extra": {"bij_vol": "altijd"}}, "Aan, batterij laden"),
     ("begrenzen", {"soc": "90", "bms": "on"}, "Begrenzen op 0"),
     ("begrenzen", {}, "Begrenzen op 0"),
@@ -132,36 +133,36 @@ async def test_alleen_melden_als_het_advies_verandert(draai):
 @pytest.mark.parametrize("omvormer", ["uitschakelen", "begrenzen"])
 async def test_schakelen_uit_en_weer_aan(draai, omvormer):
     _, diensten, meldingen = await draai(omvormer, extra=SCHAKELEN)
-    assert diensten[0] == "switch.turn_off"
+    assert "switch.turn_off" in diensten
     assert "De actie is uitgevoerd." in meldingen[0]["message"]
     assert (await draai())[1] == []
-    assert (await draai(terug="0.02"))[1][0] == "switch.turn_on"
+    assert "switch.turn_on" in (await draai(terug="0.02"))[1]
 
 
 async def test_ontbrekende_gegevens_zetten_de_panelen_aan(draai):
     await draai(extra=SCHAKELEN)
     advies, diensten, _ = await draai(terug="unavailable")
-    assert advies == "Gegevens ontbreken" and diensten[0] == "switch.turn_on"
+    assert advies == "Gegevens ontbreken" and "switch.turn_on" in diensten
 
 
 async def test_niet_pendelen_als_de_batterij_net_onder_vol_zakt(draai):
     assert (await draai(soc="98", extra=SCHAKELEN))[0] == "Uitschakelen"
     assert (await draai(soc="94"))[1] == []
     advies, diensten, _ = await draai(soc="92")
-    assert advies == "Aan, batterij laden" and diensten[0] == "switch.turn_on"
+    assert advies == "Aan, batterij laden" and "switch.turn_on" in diensten
 
 
 async def test_van_melden_naar_schakelen_voert_het_advies_uit(draai, hass):
     await draai(extra=SCHAKELEN)
     hass.states.async_set(HELPER, "Uitschakelen (alleen gemeld)")
-    assert (await draai())[1][0] == "switch.turn_off"
+    assert "switch.turn_off" in (await draai())[1]
 
 
 async def test_van_schakelen_naar_melden_zet_de_panelen_weer_aan(draai, hass):
     await draai()
     hass.states.async_set(HELPER, "Uitschakelen")
     _, diensten, meldingen = await draai()
-    assert diensten[0] == "switch.turn_on"
+    assert "switch.turn_on" in diensten
     assert "weer aangezet" in meldingen[0]["message"]
     assert (await draai())[1] == []
 
@@ -169,10 +170,24 @@ async def test_van_schakelen_naar_melden_zet_de_panelen_weer_aan(draai, hass):
 async def test_na_een_mislukte_actie_volgt_een_nieuwe_poging(draai, hass):
     kapot = {**SCHAKELEN, "actie_uit": [{"action": "omvormer.uit"}]}
     advies, diensten, _ = await draai(extra=kapot)
-    assert advies != "Uitschakelen" and "input_text.set_value" not in diensten
+    assert advies == "Bezig met schakelen" and "persistent_notification.create" not in diensten
     gelukt = async_mock_service(hass, "omvormer", "uit")
     assert (await draai())[0] == "Uitschakelen"
     assert len(gelukt) == 1
+
+
+@pytest.mark.parametrize("stand", ["schakelen", "melden"])
+async def test_half_mislukt_uitschakelen_wordt_teruggedraaid(draai, hass, stand):
+    """De prijs is weer positief voordat het uitschakelen lukte."""
+    if stand == "schakelen":
+        kapot = [{"action": "switch.turn_off"}, {"action": "omvormer.uit"}]
+        await draai(extra={**SCHAKELEN, "actie_uit": kapot})
+        assert hass.states.get(HELPER).state == "Bezig met schakelen"
+    else:
+        await draai(terug="0.02")
+        hass.states.async_set(HELPER, "Bezig met schakelen")
+    advies, diensten, _ = await draai(terug="0.02")
+    assert advies.startswith("Aan") and "switch.turn_on" in diensten
 
 
 async def test_eigen_meldactie(draai, hass):

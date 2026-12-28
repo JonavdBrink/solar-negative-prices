@@ -272,6 +272,8 @@ variables:
       {% endif %}
     {% elif batterij == 'vol' and bij_vol == 'altijd' %}
       Uitschakelen
+    {% elif batterij == 'ruimte' and bij_vol == 'altijd' and over is none %}
+      Aan, batterij laden
     {% elif over is none or inkoop is none %}
       Gegevens ontbreken
     {% elif over > 0 and kosten_aan > kosten_uit %}
@@ -283,7 +285,7 @@ variables:
   # Met de stand erbij: van melden naar schakelen voert het advies alsnog uit.
   nieuw: "{{ advies ~ (' (alleen gemeld)' if stand == 'melden' else '') }}"
   # Heeft deze automatisering de panelen zelf uitgezet of begrensd?
-  zelf_uit: "{{ was_uit and 'gemeld' not in vorig }}"
+  zelf_uit: "{{ (was_uit and 'gemeld' not in vorig) or vorig == 'Bezig met schakelen' }}"
 
 conditions:
   - condition: template
@@ -301,8 +303,15 @@ actions:
         {% if bms == 'on' %}Het BMS meldt dat de batterij vol is.{% endif %}
         {% if advies == 'Uitschakelen' and kosten_aan is not none and kosten_uit is not none %}Aan laten kost ongeveer € {{ '%.2f' | format(kosten_aan) }} per uur, uitschakelen € {{ '%.2f' | format(kosten_uit) }}.{% endif %}
         {% if stand == 'schakelen' %}De actie is uitgevoerd.{% elif zelf_uit %}De panelen zijn weer aangezet, omdat de stand nu alleen melden is.{% else %}Er is niets geschakeld.{% endif %}
-  # Eerst schakelen: mislukt dat, dan blijft de helper oud en volgt na een
-  # kwartier een nieuwe poging.
+  # Mislukt het schakelen, dan blijft dit staan en volgt na een kwartier een
+  # nieuwe poging, ook als het advies intussen weer Aan is.
+  - if: "{{ stand == 'schakelen' or zelf_uit }}"
+    then:
+      - action: input_text.set_value
+        target:
+          entity_id: !input advies_helper
+        data:
+          value: Bezig met schakelen
   - choose:
       - conditions: "{{ stand == 'schakelen' and uit }}"
         sequence: !input actie_uit

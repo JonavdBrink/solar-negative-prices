@@ -45,7 +45,8 @@ alleen aan of uit, dan kies je zelf:
 
 - Er wordt alleen geschakeld als het advies verandert. Zet je de panelen zelf om,
   dan blijft dat zo tot het volgende nieuwe advies.
-- Mislukt een actie, dan volgt een kwartier later een nieuwe poging.
+- Mislukt een actie, dan staat de helper op *Bezig met schakelen* en volgt een
+  kwartier later een nieuwe poging.
 - Staat Home Assistant of de automatisering uit terwijl de panelen uit zijn, dan
   blijven ze uit. Zet ze dan zelf aan.
 - Alleen het verbruik op het moment van beslissen telt. Schommelt dat veel,
