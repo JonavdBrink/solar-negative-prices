@@ -1,57 +1,60 @@
-# Zonnepanelen bij negatieve terugleverprijs
+# Solar panels at negative export prices
 
-Blueprint voor Home Assistant (2024.10 of nieuwer). Hij beslist elk kwartier of
-de panelen aan blijven, begrensd worden of uit gaan als terugleveren geld kost.
-Elke locatie gebruikt dezelfde blueprint met eigen instellingen.
+Blueprint for Home Assistant (2024.10 or newer). Every quarter of an hour it
+decides whether the panels stay on, are limited or are switched off when exporting
+costs money. Every location uses the same blueprint with its own settings.
 
-## Installeren
+## Installation
 
-1. Importeer de blueprint:
+1. Import the blueprint:
 
-   [![Blueprint importeren](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FJonavdBrink%2Fzonnepanelen-negatieve-prijs%2Fblob%2Fmain%2Fzonnepanelen_negatieve_prijs.yaml)
+   [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FJonavdBrink%2Fzonnepanelen-negatieve-prijs%2Fblob%2Fmain%2Fsolar_negative_prices.yaml)
 
-   Lukt de knop niet, plak dan de link naar het YAML-bestand bij **Instellingen →
-   Automatiseringen en scènes → Blueprints → Blueprint importeren**.
-2. Maak per locatie een helper van het type **Tekst**.
-3. Maak een automatisering met de blueprint en vul de sensoren en de twee acties in.
-4. Zet je oude automatisering uit. Twee automatiseringen op dezelfde omvormer
-   werken elkaar tegen.
-5. Begin met de stand **Alleen melden** en ga daarna naar **Schakelen en melden**.
+   If the button does not work, paste the link to the YAML file under **Settings →
+   Automations & scenes → Blueprints → Import blueprint**.
+2. Create a helper of the type **Text** for each location.
+3. Create an automation from the blueprint and fill in the sensors and the two actions.
+4. Turn off your old automation. Two automations on the same inverter work against
+   each other.
+5. Start with **Report only**, then move to **Switch and report**.
 
-## Beslisregel
+## Decision rules
 
-| Situatie | Advies |
+| Situation | Advice |
 |---|---|
-| Terugleverprijs is 0 of hoger | Aan |
-| Prijs negatief, huis en batterij nemen alle zon op | Aan / Aan, batterij laden |
-| Prijs negatief, zon over, omvormer kan begrenzen | Begrenzen op 0 |
-| Prijs negatief, zon over, omvormer kan alleen aan of uit | Uitschakelen als terugleveren meer kost dan het verbruik en het laden van de batterij inkopen |
-| Een nodige sensor ontbreekt | Gegevens ontbreken: panelen aan |
+| Export price is 0 or higher | On |
+| Negative price, home and battery take all solar power | On / On, charging battery |
+| Negative price, solar surplus, inverter can limit | Limit to 0 |
+| Negative price, solar surplus, inverter can only be on or off | Switch off if exporting costs more than importing the energy for the home and the battery |
+| A required sensor is missing | Data missing: panels on |
 
-## Batterij en BMS
+## Battery and BMS
 
-Koppel de **batterijlading**, een entiteit die aangeeft dat het **BMS** de
-batterij vol vindt, of allebei. Meldt het BMS vol, dan gaat dat voor.
+Connect the **battery state of charge**, an entity that shows that the **BMS**
+considers the battery full, or both. If the BMS reports full, that takes priority.
 
-Een volle batterij is op zichzelf geen reden om de panelen uit te zetten: bij een
-prijs van 0 of hoger blijven ze aan. Is de prijs negatief en kan de omvormer
-alleen aan of uit, dan kies je zelf:
+A full battery alone is no reason to switch the panels off: at a price of 0 or
+higher they stay on. If the price is negative and the inverter can only be on or
+off, you choose:
 
-- **Alleen uit als dat goedkoper is** (standaard): eigen verbruik van de zon is
-  vaak meer waard dan wat terugleveren kost.
-- **Altijd uit**: er wordt niets gerekend.
+- **Only off when that is cheaper** (default): using your own solar power is often
+  worth more than what exporting costs.
+- **Always off**: nothing is calculated.
 
-## Goed om te weten
+## Good to know
 
-- Er wordt alleen geschakeld als het advies verandert. Zet je de panelen zelf om,
-  dan blijft dat zo tot het volgende nieuwe advies.
-- Mislukt een actie, dan staat de helper op *Bezig met schakelen* en volgt een
-  kwartier later een nieuwe poging.
-- Staat Home Assistant of de automatisering uit terwijl de panelen uit zijn, dan
-  blijven ze uit. Zet ze dan zelf aan.
-- Alleen het verbruik op het moment van beslissen telt. Schommelt dat veel,
-  gebruik dan een helper met het gemiddelde.
+- Switching only happens when the advice changes. If you switch the panels
+  yourself, they stay that way until the next change of advice.
+- If an action fails, the helper shows *Switching* and a new attempt follows a
+  quarter of an hour later.
+- If Home Assistant or the automation is off while the panels are off, they stay
+  off. Switch them on yourself in that case.
+- Only the consumption at the moment of the decision counts. If yours varies a lot,
+  use a helper with the average.
+- If you have other panels that this automation does not switch, use a template
+  sensor for the consumption: home consumption minus the expected power of those
+  panels, with a minimum of 0.
 
-## Testen
+## Testing
 
-`pytest tests -o asyncio_mode=auto` met `pytest-homeassistant-custom-component`.
+`pytest tests -o asyncio_mode=auto` with `pytest-homeassistant-custom-component`.

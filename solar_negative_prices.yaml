@@ -1,0 +1,327 @@
+blueprint:
+  name: Solar panels at negative export prices
+  description: >
+    Decides every quarter of an hour what your solar panels should do when
+    exporting costs money. Under *Operation* you choose whether you only want a
+    notification or also want the panels to be switched. The advice is stored in
+    a text helper, so you can look it up in the history.
+
+
+    If data is missing, the panels are switched back on. If you turn this
+    automation off while the panels are off, switch them back on yourself.
+
+
+    Possible advice: *On*, *On, charging battery*, *Limit to 0*, *Switch off* and
+    *Data missing*.
+  domain: automation
+  source_url: https://github.com/JonavdBrink/zonnepanelen-negatieve-prijs/blob/main/solar_negative_prices.yaml
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    general:
+      name: General
+      icon: mdi:cog
+      input:
+        location:
+          name: Location name
+          description: Shown in the title of the notification.
+          default: Home
+          selector:
+            text:
+        advice_helper:
+          name: Helper for the advice
+          description: >
+            Create a helper of the type Text (input_text) first. Use a separate
+            helper for each location.
+          selector:
+            entity:
+              filter:
+                domain: input_text
+        operation:
+          name: Operation
+          description: On a new location, start with report only.
+          default: report
+          selector:
+            select:
+              options:
+                - label: Report only
+                  value: report
+                - label: Switch and report
+                  value: switch
+        inverter:
+          name: What can the inverter do?
+          default: on_off
+          selector:
+            select:
+              options:
+                - label: Limit export to zero
+                  value: limit
+                - label: Only on or off
+                  value: on_off
+    switching:
+      name: Switching
+      icon: mdi:toggle-switch
+      input:
+        action_off:
+          name: "Action: switch off or limit the panels"
+          description: >
+            What to do on Switch off or Limit to 0. Only runs when Operation is
+            Switch and report.
+          selector:
+            action:
+        action_on:
+          name: "Action: switch the panels back on"
+          description: >
+            The reverse: panels on and the limit removed.
+          selector:
+            action:
+    prices:
+      name: Prices
+      icon: mdi:currency-eur
+      input:
+        export_price:
+          name: Current export price
+          description: >
+            In €/kWh. For Zonneplan: Current return price (including the solar
+            bonus) or Current EPEX price (without it). Use version 2026.12.1 or
+            newer of the Zonneplan integration.
+          default: sensor.zonneplan_current_return_price
+          selector:
+            entity:
+              filter:
+                domain: sensor
+        import_price:
+          name: Current import price
+          description: In €/kWh, including taxes.
+          default: sensor.zonneplan_current_quarter_hourly_electricity_tariff
+          selector:
+            entity:
+              filter:
+                domain: sensor
+    energy:
+      name: Solar and consumption
+      icon: mdi:solar-power
+      input:
+        expected_solar:
+          name: Expected solar power now
+          description: >
+            In W or kW, from a solar forecast (for example Solcast or
+            Forecast.Solar). Do not use the measured production: it is zero while
+            the panels are off. Required for "Only on or off".
+          default: []
+          selector:
+            entity:
+              filter:
+                domain: sensor
+        home_consumption:
+          name: Home consumption now
+          description: >
+            In W or kW, excluding battery charging. Required for "Only on or off".
+            Omnibattery: sensor.omnibattery_home_consumption.
+          default: []
+          selector:
+            entity:
+              filter:
+                domain: sensor
+    battery:
+      name: Battery
+      icon: mdi:home-battery
+      collapsed: true
+      input:
+        battery_soc:
+          name: Battery state of charge
+          description: >
+            In %. Leave empty without a battery. Omnibattery:
+            sensor.omnibattery_system_soc.
+          default: []
+          selector:
+            entity:
+              filter:
+                domain: sensor
+        battery_full:
+          name: Full from
+          description: >
+            Set this to the maximum state of charge you configured, or just below
+            it. After switching off or limiting, the battery only counts as not
+            full again 5 percentage points lower, so the panels do not keep
+            switching back and forth.
+          default: 98
+          selector:
+            number:
+              min: 50
+              max: 100
+              unit_of_measurement: "%"
+        bms_full:
+          name: Battery full according to the BMS
+          description: >
+            Optional. An entity that is on when the BMS no longer accepts charge.
+            While it is on, the battery counts as full, even if the state of charge
+            is lower.
+          default: []
+          selector:
+            entity:
+              filter:
+                domain:
+                  - binary_sensor
+                  - input_boolean
+        when_full:
+          name: With a full battery and a negative price
+          description: >
+            For an inverter that can only be on or off. At a price of 0 or higher
+            the panels always stay on.
+          default: calculate
+          selector:
+            select:
+              options:
+                - label: Only off when that is cheaper
+                  value: calculate
+                - label: Always off
+                  value: always
+        charge_power:
+          name: Maximum charge power
+          description: Of all batteries together.
+          default: 2500
+          selector:
+            number:
+              min: 0
+              max: 30000
+              step: 100
+              unit_of_measurement: W
+              mode: box
+    notification:
+      name: Notification
+      icon: mdi:bell
+      collapsed: true
+      input:
+        notify_action:
+          name: Notification action
+          description: >
+            Defaults to a notification in Home Assistant. For your phone, choose a
+            notify action here. Available: title, message and advice.
+          default:
+            - action: persistent_notification.create
+              data:
+                title: "{{ title }}"
+                message: "{{ message }}"
+                notification_id: "solar_panels_{{ helper }}"
+          selector:
+            action:
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  # 30 seconds past the quarter: the price sensors have been updated by then.
+  - trigger: time_pattern
+    minutes: "/15"
+    seconds: 30
+
+variables:
+  helper: !input advice_helper
+  location: !input location
+  inverter: !input inverter
+  operation: !input operation
+  s_export: !input export_price
+  s_import: !input import_price
+  s_solar: !input expected_solar
+  s_home: !input home_consumption
+  s_soc: !input battery_soc
+  s_bms: !input bms_full
+  when_full: !input when_full
+  full: !input battery_full
+  charge_power: !input charge_power
+  export_price: "{{ states(s_export) | float(none) }}"
+  import_price: "{{ states(s_import) | float(none) }}"
+  soc: "{{ states(s_soc) | float(none) if s_soc else none }}"
+  # Power in W; none without a sensor or without a valid value.
+  solar: >
+    {% set w = states(s_solar) | float(none) if s_solar else none %}
+    {{ none if w is none else w * (1000 if state_attr(s_solar, 'unit_of_measurement') == 'kW' else 1) }}
+  home: >
+    {% set w = states(s_home) | float(none) if s_home else none %}
+    {{ none if w is none else [w * (1000 if state_attr(s_home, 'unit_of_measurement') == 'kW' else 1), 0] | max }}
+  previous: "{{ states(helper) }}"
+  was_off: "{{ previous.startswith(('Switch off', 'Limit to')) }}"
+  bms: "{{ states(s_bms) if s_bms else none }}"
+  # Without a valid state of charge only the BMS counts. Nothing usable: unknown.
+  battery: >
+    {% if not s_soc and not s_bms %}absent
+    {% elif bms == 'on' %}full
+    {% elif soc is not none %}{{ 'room' if soc < full - (5 if was_off else 0) else 'full' }}
+    {% elif not s_soc and bms == 'off' %}room
+    {% else %}unknown{% endif %}
+  # What the battery can still take right now, in W.
+  room: "{{ charge_power if battery == 'room' else 0 }}"
+  # What would go to the grid with the panels on, in W.
+  surplus: "{{ [solar - home - room, 0] | max if solar is not none and home is not none else none }}"
+  # Cost per hour: exporting versus importing what the sun would otherwise supply.
+  # Solar energy taken by the battery is valued at the import price.
+  cost_on: "{{ surplus / 1000 * -export_price if surplus is not none and export_price is not none else none }}"
+  cost_off: "{{ (home + room) / 1000 * import_price if home is not none and import_price is not none else none }}"
+  advice: >
+    {% if export_price is none or battery == 'unknown' %}
+      Data missing
+    {% elif export_price >= 0 %}
+      On
+    {% elif inverter == 'limit' %}
+      {% if surplus is none %}
+        {{ 'On, charging battery' if room > 0 else 'Limit to 0' }}
+      {% elif surplus > 0 %}
+        Limit to 0
+      {% else %}
+        {{ 'On, charging battery' if room > 0 else 'On' }}
+      {% endif %}
+    {% elif battery == 'full' and when_full == 'always' %}
+      Switch off
+    {% elif battery == 'room' and when_full == 'always' and surplus is none %}
+      On, charging battery
+    {% elif surplus is none or import_price is none %}
+      Data missing
+    {% elif surplus > 0 and cost_on > cost_off %}
+      Switch off
+    {% else %}
+      {{ 'On, charging battery' if room > 0 else 'On' }}
+    {% endif %}
+  turn_off: "{{ advice in ('Switch off', 'Limit to 0') }}"
+  # Includes the operation: going from report to switch still carries out the advice.
+  new: "{{ advice ~ (' (report only)' if operation == 'report' else '') }}"
+  # Did this automation switch off or limit the panels itself?
+  own_off: "{{ (was_off and 'report only' not in previous) or previous == 'Switching' }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ new != previous }}"
+
+actions:
+  - variables:
+      title: "Solar panels {{ location }}: {{ advice }}"
+      message: >
+        Export price: {{ '€ %.3f per kWh' | format(export_price) if export_price is not none else 'unknown' }}.
+        Import price: {{ '€ %.3f per kWh' | format(import_price) if import_price is not none else 'unknown' }}.
+        {% if solar is not none %}Expected solar: {{ solar | round | int }} W.{% endif %}
+        {% if home is not none %}Consumption: {{ home | round | int }} W.{% endif %}
+        {% if soc is not none %}Battery: {{ soc | round | int }}%.{% endif %}
+        {% if bms == 'on' %}The BMS reports that the battery is full.{% endif %}
+        {% if advice == 'Switch off' and cost_on is not none and cost_off is not none %}Leaving them on costs about € {{ '%.2f' | format(cost_on) }} per hour, switching off € {{ '%.2f' | format(cost_off) }}.{% endif %}
+        {% if operation == 'switch' %}The action has been carried out.{% elif own_off %}The panels have been switched back on, because the operation is now report only.{% else %}Nothing was switched.{% endif %}
+  # If switching fails, this value stays and a new attempt follows after a quarter
+  # of an hour, even if the advice is On again by then.
+  - if: "{{ operation == 'switch' or own_off }}"
+    then:
+      - action: input_text.set_value
+        target:
+          entity_id: !input advice_helper
+        data:
+          value: Switching
+  - choose:
+      - conditions: "{{ operation == 'switch' and turn_off }}"
+        sequence: !input action_off
+      - conditions: "{{ operation == 'switch' or own_off }}"
+        sequence: !input action_on
+  - action: input_text.set_value
+    target:
+      entity_id: !input advice_helper
+    data:
+      value: "{{ new }}"
+  - choose: []
+    default: !input notify_action
