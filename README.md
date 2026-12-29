@@ -41,6 +41,48 @@ off, you choose:
   worth more than what exporting costs.
 - **Always off**: nothing is calculated.
 
+## Solar forecast for Omnibattery
+
+Omnibattery plans with the solar forecast and does not know that your panels go off
+at a negative price. `solar_forecast_negative_prices.yaml` is a second blueprint: a
+sensor with the forecast without those hours. It needs Home Assistant 2025.5 or
+newer and the quarter prices of the Zonneplan integration (2026.12.1 or newer).
+
+A template blueprint has no form. Import the file under **Settings → Automations &
+scenes → Blueprints**, or place it in `blueprints/template/JonavdBrink/`, and add
+this to `configuration.yaml`:
+
+```yaml
+template:
+  - use_blueprint:
+      path: JonavdBrink/solar_forecast_negative_prices.yaml
+      input:
+        solar_forecast:
+          - sensor.helios_forecast_power_now
+        rule: calculate
+        home_consumption: 400
+        charge_power: 2500
+    name: Solar forecast with negative prices
+    unique_id: solar_forecast_negative_prices
+```
+
+Then select the sensor in Omnibattery as **Solar forecast remaining today sensor**.
+
+- **One sensor per roof.** Helios Forecast: *Power now*. Solcast: *Forecast today* and
+  *Forecast tomorrow*. Open-Meteo Solar Forecast: the energy production of today and
+  tomorrow. Forecast.Solar has no curve in its sensors and does not work.
+- **Panels that always stay on** go under `other_forecast`.
+- **`rule: calculate`** belongs to the blueprint above. That one leaves the panels on
+  while the battery has room, unless switching off is cheaper, so only those hours are
+  left out.
+- **`rule: always`** is for panels that go off at every negative export price, also
+  when the battery has room.
+- **An inverter that limits to zero** does not need this sensor: the home and the
+  battery still get the sun.
+- `removed_today_kwh` and `removed_tomorrow_kwh` show how much was left out.
+- If a forecast sensor is missing, this sensor becomes unavailable. If prices are
+  missing, the sun keeps counting.
+
 ## Good to know
 
 - Switching only happens when the advice changes. If you switch the panels

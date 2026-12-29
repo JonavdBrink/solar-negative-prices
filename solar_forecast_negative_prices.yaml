@@ -1,0 +1,199 @@
+blueprint:
+  name: Solar forecast at negative export prices
+  description: >
+    A solar forecast without the hours in which your panels will be switched off
+    because of a negative export price. Select the sensor in Omnibattery as *Solar
+    forecast remaining today sensor*, so that the plan does not count on sun that
+    will not come.
+
+
+    Only for an inverter that switches off completely. An inverter that limits the
+    export to zero still supplies the home and the battery.
+
+
+    Needs prices per quarter from the Zonneplan integration (2026.12.1 or newer).
+    As long as the price of a period is unknown, its sun keeps counting.
+  domain: template
+  source_url: https://github.com/JonavdBrink/zonnepanelen-negatieve-prijs/blob/main/solar_forecast_negative_prices.yaml
+  homeassistant:
+    min_version: 2025.5.0
+  input:
+    solar_forecast:
+      name: Solar forecast of the panels that are switched off
+      description: >
+        One sensor per roof. Helios Forecast: Power now. Solcast: Forecast today and
+        Forecast tomorrow. Open-Meteo Solar Forecast: Estimated energy production
+        today and tomorrow.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            domain: sensor
+    other_forecast:
+      name: Solar forecast of panels that always stay on
+      description: Optional. Their sun always counts.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            domain: sensor
+    price_sensor:
+      name: Zonneplan prices
+      description: >
+        The import price sensor with the prices per quarter in its forecast attribute.
+      default: sensor.zonneplan_current_quarter_hourly_electricity_tariff
+      selector:
+        entity:
+          filter:
+            domain: sensor
+    rule:
+      name: When are the panels off?
+      description: >
+        Only when that is cheaper: the rule of the blueprint Solar panels at negative
+        export prices while the battery still has room. Always: at every negative
+        export price, also when the battery has room.
+      default: calculate
+      selector:
+        select:
+          options:
+            - label: Only when that is cheaper
+              value: calculate
+            - label: Always at a negative export price
+              value: always
+    home_consumption:
+      name: Average home consumption during the day
+      description: Only for "Only when that is cheaper". Without battery charging.
+      default: 400
+      selector:
+        number:
+          min: 0
+          max: 30000
+          step: 50
+          unit_of_measurement: W
+          mode: box
+    charge_power:
+      name: Maximum charge power
+      description: >
+        Only for "Only when that is cheaper". Of all batteries together, the same
+        value as in the other blueprint.
+      default: 2500
+      selector:
+        number:
+          min: 0
+          max: 30000
+          step: 100
+          unit_of_measurement: W
+          mode: box
+
+triggers:
+  - trigger: time_pattern
+    minutes: "/5"
+  - trigger: state
+    entity_id: !input solar_forecast
+  - trigger: state
+    entity_id: !input other_forecast
+  - trigger: state
+    entity_id: !input price_sensor
+  - trigger: event
+    event_type: event_template_reloaded
+
+variables:
+  s_solar: !input solar_forecast
+  s_other: !input other_forecast
+  s_price: !input price_sensor
+  rule: !input rule
+  home: !input home_consumption
+  charge_power: !input charge_power
+  # Absolute times, so days of 23 and 25 hours are correct too.
+  day_start: "{{ today_at() | as_timestamp | int }}"
+  day_end: "{{ (today_at() + timedelta(days=1)) | as_timestamp | int }}"
+  horizon_end: "{{ (today_at() + timedelta(days=2)) | as_timestamp | int }}"
+  # [start of the quarter, W, can be switched off], or none if a source is missing.
+  points: >
+    {% set ns = namespace(points=[], ok=true) %}
+    {% for sensor in s_solar + s_other %}
+      {% set switched = loop.index0 < s_solar | count %}
+      {% set raw = namespace(items=[]) %}
+      {% set a = states[sensor].attributes if states[sensor] and states(sensor) != 'unavailable' else {} %}
+      {% if a.solar_forecast_periods is defined %}
+        {% for p in a.solar_forecast_periods %}
+          {% set b = p.start | as_timestamp %}{% set e = p.end | as_timestamp %}
+          {% set raw.items = raw.items + [(b, e, p.energy_kwh * 3600000 / (e - b))] %}
+        {% endfor %}
+      {% elif a.detailedForecast is defined or a.detailedHourly is defined %}
+        {% set length = 1800 if a.detailedForecast is defined else 3600 %}
+        {% for p in a.detailedForecast | default(a.detailedHourly, true) %}
+          {% set b = p.period_start | as_timestamp %}
+          {% set raw.items = raw.items + [(b, b + length, p.pv_estimate * 1000)] %}
+        {% endfor %}
+      {% elif a.wh_period is defined %}
+        {% for t, wh in a.wh_period.items() %}
+          {% set b = t | as_timestamp %}
+          {% set raw.items = raw.items + [(b, b + 3600, wh)] %}
+        {% endfor %}
+      {% elif a.forecast is defined %}
+        {% for p in a.forecast if p.watts is defined %}
+          {% set b = p.datetime | as_timestamp %}
+          {% if day_start <= b < horizon_end %}
+            {% set raw.items = raw.items + [(b, b + 900, p.watts)] %}
+          {% endif %}
+        {% endfor %}
+      {% endif %}
+      {% if not raw.items %}{% set ns.ok = false %}{% endif %}
+      {% for b, e, w in raw.items if w > 0 %}
+        {% for t in range(b | int, e | int, 900) if day_start <= t < horizon_end %}
+          {% set ns.points = ns.points + [[t, w | round(1), switched]] %}
+        {% endfor %}
+      {% endfor %}
+    {% endfor %}
+    {{ ns.points if ns.ok else none }}
+  # The quarters with a negative export price: [start, export price, import price].
+  negative: >
+    {% set ns = namespace(list=[]) %}
+    {% for p in state_attr(s_price, 'forecast') or [] %}
+      {% if p.return_price is defined and p.return_price is number and p.return_price < 0 %}
+        {% set ns.list = ns.list + [[p.start_date | as_timestamp | int, p.return_price,
+            p.price_tax_included.amount / 10000000]] %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.list }}
+  # [start of the quarter, W that counts, W that is left out].
+  quarters: >
+    {% set ns = namespace(list=[]) %}
+    {% for t, group in (points or []) | groupby(0) %}
+      {% set solar = group | selectattr(2) | map(attribute=1) | sum %}
+      {% set other = group | rejectattr(2) | map(attribute=1) | sum %}
+      {% set price = negative | selectattr(0, 'eq', t) | list | first | default(none) %}
+      {% set use = [home - other, 0] | max + charge_power %}
+      {% set off = price is not none and (rule == 'always'
+          or (solar > use and (solar - use) * -price[1] > use * price[2])) %}
+      {% set ns.list = ns.list + [[t, other + (0 if off else solar), solar if off else 0]] %}
+    {% endfor %}
+    {{ ns.list }}
+
+sensor:
+  availability: "{{ points is not none }}"
+  device_class: energy
+  unit_of_measurement: kWh
+  icon: mdi:solar-power-variant
+  state: >
+    {% set ns = namespace(ws=0) %}
+    {% set t_now = now() | as_timestamp %}
+    {% for t, w, _ in quarters if t < day_end and t + 900 > t_now %}
+      {% set ns.ws = ns.ws + w * (t + 900 - [t, t_now] | max) %}
+    {% endfor %}
+    {{ (ns.ws / 3600000) | round(3) }}
+  attributes:
+    solar_forecast_periods: >
+      {% set ns = namespace(list=[]) %}
+      {% for t, w, _ in quarters %}
+        {% set ns.list = ns.list + [{'start': (t | as_datetime | as_local).isoformat(),
+            'end': ((t + 900) | as_datetime | as_local).isoformat(),
+            'energy_kwh': (w / 4000) | round(4)}] %}
+      {% endfor %}
+      {{ ns.list }}
+    removed_today_kwh: >
+      {{ (quarters | selectattr(0, 'lt', day_end) | map(attribute=2) | sum / 4000) | round(2) }}
+    removed_tomorrow_kwh: >
+      {{ (quarters | selectattr(0, 'ge', day_end) | map(attribute=2) | sum / 4000) | round(2) }}
