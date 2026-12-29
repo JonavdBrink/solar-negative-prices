@@ -14,7 +14,7 @@ blueprint:
     Possible advice: *On*, *On, charging battery*, *Limit to 0*, *Switch off* and
     *Data missing*.
   domain: automation
-  source_url: https://github.com/JonavdBrink/zonnepanelen-negatieve-prijs/blob/main/solar_negative_prices.yaml
+  source_url: https://github.com/JonavdBrink/solar-negative-prices/blob/main/solar_negative_prices.yaml
   homeassistant:
     min_version: 2024.10.0
   input:

@@ -8,7 +8,7 @@ costs money. Every location uses the same blueprint with its own settings.
 
 1. Import the blueprint:
 
-   [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FJonavdBrink%2Fzonnepanelen-negatieve-prijs%2Fblob%2Fmain%2Fsolar_negative_prices.yaml)
+   [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FJonavdBrink%2Fsolar-negative-prices%2Fblob%2Fmain%2Fsolar_negative_prices.yaml)
 
    If the button does not work, paste the link to the YAML file under **Settings →
    Automations & scenes → Blueprints → Import blueprint**.
@@ -100,3 +100,7 @@ Then select the sensor in Omnibattery as **Solar forecast remaining today sensor
 ## Testing
 
 `pytest tests -o asyncio_mode=auto` with `pytest-homeassistant-custom-component`.
+
+## License
+
+[MIT](LICENSE)

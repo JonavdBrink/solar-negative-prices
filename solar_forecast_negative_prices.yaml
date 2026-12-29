@@ -14,7 +14,7 @@ blueprint:
     Needs prices per quarter from the Zonneplan integration (2026.12.1 or newer).
     As long as the price of a period is unknown, its sun keeps counting.
   domain: template
-  source_url: https://github.com/JonavdBrink/zonnepanelen-negatieve-prijs/blob/main/solar_forecast_negative_prices.yaml
+  source_url: https://github.com/JonavdBrink/solar-negative-prices/blob/main/solar_forecast_negative_prices.yaml
   homeassistant:
     min_version: 2025.5.0
   input:
